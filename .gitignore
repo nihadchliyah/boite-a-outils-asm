@@ -1,0 +1,16 @@
+# Fichiers objets
+*.o
+
+# Executables
+majuscules
+compte
+inverse
+
+# Fichiers temporaires et sauvegardes
+*.tmp
+*.bak
+*.orig
+*.swp
+*~
+.gdb_history
+core
