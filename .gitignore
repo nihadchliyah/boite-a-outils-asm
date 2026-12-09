@@ -5,6 +5,7 @@
 majuscules
 compte
 inverse
+test_lib
 
 # Fichiers temporaires et sauvegardes
 *.tmp

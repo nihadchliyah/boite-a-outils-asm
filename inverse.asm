@@ -1,56 +1,75 @@
-; inverse.asm - Inverse les caracteres de la premiere ligne lue sur stdin (256 max)
-; N'affiche rien si l'entree est totalement vide ; sinon ajoute un saut de ligne final.
+; inverse.asm - Inverse les caracteres de la premiere ligne (256 max)
+; Lit l'entree standard ou le fichier passe en argument via lib.asm.
+
+extern ouvrir_entree
+extern ecrire_chaine
+
+section .data
+    msg_usage db "inverse : usage : inverse [FICHIER]", 10, 0
+    msg_err_open db "inverse : impossible d'ouvrir le fichier", 10, 0
+    msg_err_read db "inverse : erreur de lecture", 10, 0
+    msg_err_write db "inverse : erreur d'ecriture", 10, 0
 
 section .bss
-    tampon resb 257             ; 256 caracteres utiles maximum + 1 octet pour le LF final
+    tampon resb 258             ; 256 caracteres utiles + LF + octet nul
 
 section .text
     global _start
 
 _start:
+    mov rdi, [rsp]              ; rdi = argc
+    lea rsi, [rsp + 8]          ; rsi = argv
+
+    cmp rdi, 2
+    jg .err_usage
+
+    ; Ouverture de stdin (0) ou du fichier argv[1]
+    call ouvrir_entree
+    cmp rax, 0
+    jl .err_open
+    mov r14, rax                ; r14 = descripteur d'entree
+
     xor r12, r12                ; r12 = nombre de caracteres utiles lus (hors LF)
-    xor r13, r13                ; r13 = 1 si au moins un octet a ete lu (distingue "" de "\n")
+    xor r13, r13                ; r13 = 1 si au moins un octet a ete lu
 
 .boucle_lecture:
-    cmp r12, 256                ; Limite stricte a 256 caracteres utiles
+    cmp r12, 256
     jge .inverser
 
-    ; Lecture octet par octet pour s'arreter des le premier LF
+    ; Lecture octet par octet jusqu'au premier LF ou EOF
     mov rax, 0                  ; Numero du syscall sys_read
-    mov rdi, 0                  ; Descripteur 0 : stdin
+    mov rdi, r14
     mov rsi, tampon
-    add rsi, r12                ; Position courante dans le tampon
-    mov rdx, 1                  ; Lire un seul octet
+    add rsi, r12
+    mov rdx, 1
     syscall
 
-    cmp rax, 0                  ; Fin de fichier ou erreur
-    jle .fin_lecture
+    cmp rax, 0
+    jl .err_read                ; Erreur de lecture
+    je .fin_lecture             ; Fin de fichier (EOF)
 
-    mov r13, 1                  ; Au moins un octet a bien ete lu
-
-    cmp byte [tampon + r12], 10 ; Saut de ligne LF : fin de la premiere ligne
+    mov r13, 1                  ; Au moins un octet lu
+    cmp byte [tampon + r12], 10 ; Saut de ligne LF
     je .inverser
 
     inc r12
     jmp .boucle_lecture
 
 .fin_lecture:
-    ; Si aucun octet n'a ete lu, l'entree est totalement vide : aucune sortie
-    cmp r13, 0
-    je .fin
+    cmp r13, 0                  ; Entree totalement vide : aucune sortie
+    je .succes
 
 .inverser:
-    ; Inversion en place des caracteres de tampon[0 .. r12 - 1]
     cmp r12, 1
-    jle .ajouter_lf
+    jle .ecrire
 
-    xor rbx, rbx                ; rbx = indice debut (gauche)
+    xor rbx, rbx                ; rbx = indice gauche
     mov rcx, r12
-    dec rcx                     ; rcx = indice fin (droite)
+    dec rcx                     ; rcx = indice droit
 
 .boucle_inversion:
     cmp rbx, rcx
-    jge .ajouter_lf
+    jge .ecrire
 
     mov al, [tampon + rbx]
     mov dl, [tampon + rcx]
@@ -61,19 +80,55 @@ _start:
     dec rcx
     jmp .boucle_inversion
 
-.ajouter_lf:
-    mov byte [tampon + r12], 10 ; Ajout d'un unique saut de ligne final
-    mov rdx, r12
-    inc rdx                     ; rdx = r12 + 1 octets a ecrire
+.ecrire:
+    mov byte [tampon + r12], 10 ; Saut de ligne final
+    mov byte [tampon + r12 + 1], 0 ; Octet nul pour ecrire_chaine
 
-    ; Appel systeme write(1, tampon, rdx)
-    mov rax, 1                  ; Numero du syscall sys_write
-    mov rdi, 1                  ; Descripteur 1 : stdout
+    mov edi, 1                  ; Sortie standard
     mov rsi, tampon
+    call ecrire_chaine
+    cmp rax, 0
+    jl .err_write
+
+.succes:
+    xor r15, r15                ; Code de sortie 0
+    jmp .fermer_et_quitter
+
+.err_usage:
+    mov edi, 2
+    mov rsi, msg_usage
+    call ecrire_chaine
+    mov r15, 1
+    jmp .quitter
+
+.err_open:
+    mov edi, 2
+    mov rsi, msg_err_open
+    call ecrire_chaine
+    mov r15, 1
+    jmp .quitter
+
+.err_read:
+    mov edi, 2
+    mov rsi, msg_err_read
+    call ecrire_chaine
+    mov r15, 1
+    jmp .fermer_et_quitter
+
+.err_write:
+    mov edi, 2
+    mov rsi, msg_err_write
+    call ecrire_chaine
+    mov r15, 1
+
+.fermer_et_quitter:
+    cmp r14, 0
+    jle .quitter
+    mov rax, 3                  ; Numero du syscall sys_close
+    mov rdi, r14
     syscall
 
-.fin:
-    ; Appel systeme exit(0)
+.quitter:
     mov rax, 60                 ; Numero du syscall sys_exit
-    xor rdi, rdi                ; Code de sortie 0
+    mov rdi, r15
     syscall
