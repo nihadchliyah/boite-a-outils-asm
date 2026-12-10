@@ -36,7 +36,7 @@ sudo apt-get install -y binutils-x86-64-linux-gnu qemu-user-static
 
 ## Structure
 
-- `lib.asm` : bibliothèque de six fonctions System V AMD64 (`longueur`, `ecrire_chaine`, `entier_vers_decimal`, `en_majuscules`, `compter_lignes`, `ouvrir_entree`).
+- `lib.asm` : bibliothèque de sept fonctions System V AMD64 (`longueur`, `ecrire_chaine`, `afficher_erreur`, `entier_vers_decimal`, `en_majuscules`, `compter_lignes`, `ouvrir_entree`).
 - `majuscules.asm` : filtre de mise en majuscules utilisant `lib.asm`.
 - `compte.asm` : compteur d'octets, lignes et mots utilisant `lib.asm`.
 - `inverse.asm` : filtre d'inversion de la première ligne utilisant `lib.asm`.
@@ -58,6 +58,7 @@ Toutes les fonctions respectent la convention System V AMD64 : arguments dans `r
 | `en_majuscules` | `void en_majuscules(char *tampon, size_t n)` | `rdi` : adresse du tampon ; `rsi` : nombre d'octets | Aucun (conversion sur place) |
 | `compter_lignes` | `size_t compter_lignes(const char *tampon, size_t n)` | `rdi` : adresse du tampon ; `rsi` : nombre d'octets | Nombre d'octets `LF` (`10`) |
 | `ouvrir_entree` | `long ouvrir_entree(long argc, char **argv)` | `rdi` : `argc` ; `rsi` : adresse de `argv[0]` | `0` si aucun argument, sinon retour de `open(argv[1], O_RDONLY)` |
+| `afficher_erreur` | `void afficher_erreur(const char *programme, const char *message)` | `rdi` : nom du filtre ; `rsi` : message | Aucun (écrit `<programme> : <message>` sur `fd 2`) |
 
 ## Compilation
 
@@ -166,49 +167,56 @@ Explication ligne par ligne :
 
 ## Débogage avec GDB
 
-La session suivante a été exécutée sur `majuscules` avec un fichier d'entrée `entree.txt` contenant `Le Lab 42` :
+La session suivante a été exécutée sur la version actuelle de `majuscules` (liée avec `lib.asm`) et un fichier d'entrée `entree.txt` contenant `Le Lab 42` :
 
 ```text
 $ echo "Le Lab 42" > entree.txt
 $ gdb -q -ex "set pagination off" ./majuscules
 Reading symbols from ./majuscules...
 (gdb) break _start
-Breakpoint 1 at 0x401000: file majuscules.asm, line 13.
+Breakpoint 1 at 0x401000: file majuscules.asm, line 22.
 (gdb) run < entree.txt
 Starting program: /tmp/boite/majuscules < entree.txt
 warning: Error disabling address space randomization: Operation not permitted
 
-Breakpoint 1, _start () at majuscules.asm:13
-13	    mov rax, 0                  ; Numero du syscall sys_read
+Breakpoint 1, _start () at majuscules.asm:22
+22	    xor r14, r14                ; r14 = descripteur d'entree (0 = stdin)
+(gdb) break _start.boucle_lecture
+Breakpoint 2 at 0x40103c: file majuscules.asm, line 39.
+(gdb) continue
+Continuing.
+
+Breakpoint 2, _start.boucle_lecture () at majuscules.asm:39
+39	    mov rax, 0                  ; Numero du syscall sys_read
 (gdb) stepi
-14	    mov rdi, 0                  ; Descripteur 0 : entree standard (stdin)
+40	    mov rdi, r14                ; Descripteur d'entree
 (gdb) stepi
-15	    mov rsi, tampon             ; Adresse du tampon de lecture
+41	    mov rsi, tampon             ; Adresse du tampon
 (gdb) stepi
-16	    mov rdx, 4096               ; Nombre maximal d'octets a lire
+42	    mov rdx, 4096               ; Taille maximale du bloc
 (gdb) stepi
-17	    syscall
+43	    syscall
 (gdb) stepi
-20	    cmp rax, 0
+45	    mov rbx, msg_err_read
 (gdb) info registers
 rax            0xa                 10
-rbx            0x0                 0
-rcx            0x40101b            4198427
+rbx            0x40302d            4206637
+rcx            0x401055            4198485
 rdx            0x1000              4096
-rsi            0x402000            4202496
+rsi            0x403074            4206708
 rdi            0x0                 0
 rbp            0x0                 0x0
-rsp            0x7fffe2f77da0      0x7fffe2f77da0
+rsp            0x7fff20215a50      0x7fff20215a50
 r8             0x0                 0
 r9             0x0                 0
 r10            0x0                 0
-r11            0x302               770
+r11            0x346               838
 r12            0x0                 0
 r13            0x0                 0
 r14            0x0                 0
 r15            0x0                 0
-rip            0x40101b            0x40101b <_start+27>
-eflags         0x202               [ IF ]
+rip            0x401055            0x401055 <_start.boucle_lecture+25>
+eflags         0x246               [ PF ZF IF ]
 cs             0x33                51
 ss             0x2b                43
 ds             0x0                 0
@@ -216,31 +224,31 @@ es             0x0                 0
 fs             0x0                 0
 gs             0x0                 0
 (gdb) x/s &tampon
-0x402000 <tampon>:	"Le Lab 42\n"
-(gdb) break _start.ecriture
-Breakpoint 2 at 0x401047: file majuscules.asm, line 47.
+0x403074 <tampon>:	"Le Lab 42\n"
+(gdb) break _start.boucle_ecriture
+Breakpoint 3 at 0x40107f: file majuscules.asm, line 61.
 (gdb) continue
 Continuing.
 
-Breakpoint 2, _start.ecriture () at majuscules.asm:47
-47	    mov rax, 1                  ; Numero du syscall sys_write
+Breakpoint 3, _start.boucle_ecriture () at majuscules.asm:61
+61	    cmp r13, r12
 (gdb) x/s &tampon
-0x402000 <tampon>:	"LE LAB 42\n"
-(gdb) disable 1
+0x403074 <tampon>:	"LE LAB 42\n"
+(gdb) disable
 (gdb) continue
 Continuing.
 LE LAB 42
-[Inferior 1 (process 3838) exited normally]
+[Inferior 1 (process 492) exited normally]
 (gdb) quit
 ```
 
 Explication des étapes clés :
 
 1. **Lancement de GDB** : `gdb -q -ex "set pagination off" ./majuscules` charge le binaire et ses symboles de débogage DWARF sans pagination.
-2. **Point d'arrêt sur `_start`** : `break _start` suspend l'exécution dès la première instruction du programme.
-3. **Exécution avec fichier d'entrée** : `run < entree.txt` redirige le contenu de `entree.txt` vers l'entrée standard du programme.
-4. **Exécution pas à pas (`stepi`)** : cinq `stepi` préparent les registres de `sys_read` puis exécutent le `syscall` de lecture.
-5. **Inspection des registres (`info registers`)** : `rax` vaut `10` (nombre d'octets lus), `rsi` pointe vers `tampon` (`0x402000`), et `rcx`/`r11` reflètent la modification effectuée par `syscall`.
-6. **Tampon avant traitement** : `x/s &tampon` affiche `"Le Lab 42\n"`, c'est-à-dire les données brutes lues depuis le fichier.
-7. **Tampon après traitement** : après un arrêt sur `_start.ecriture`, `x/s &tampon` confirme la conversion en `"LE LAB 42\n"` avant l'appel à `sys_write`.
-8. **Fin de session** : `disable 1` désactive le point d'arrêt sur la boucle de lecture pour laisser le programme lire EOF et se terminer proprement avec le code 0.
+2. **Point d'arrêt sur `_start`** : `break _start` suspend l'exécution dès l'entrée du programme avant l'appel à `ouvrir_entree`.
+3. **Exécution avec fichier d'entrée** : `run < entree.txt` redirige `entree.txt` sur `stdin`, puis un second point d'arrêt sur `_start.boucle_lecture` amène directement à `sys_read`.
+4. **Exécution pas à pas (`stepi`)** : cinq `stepi` préparent les arguments de `sys_read` (`r14` vaut `0` pour `stdin`) puis exécutent le `syscall`.
+5. **Inspection des registres (`info registers`)** : `rax` vaut `10` (octets lus), `rsi` pointe vers `tampon` (`0x403074`), et `rcx`/`r11` reflètent la modification effectuée par `syscall`.
+6. **Tampon avant traitement** : `x/s &tampon` affiche `"Le Lab 42\n"`, c'est-à-dire les données brutes avant l'appel à `en_majuscules`.
+7. **Tampon après traitement** : après un arrêt sur `_start.boucle_ecriture`, `x/s &tampon` confirme la conversion en `"LE LAB 42\n"` réalisée par `en_majuscules`.
+8. **Fin de session** : `disable` désactive les points d'arrêt pour laisser la boucle lire EOF et terminer avec le code `0`.

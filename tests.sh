@@ -147,10 +147,14 @@ oracle_compte() {
 # --- Generation des jeux de donnees ---
 
 : > "$TMP_DIR/gros.txt"
-motif='AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 .,;:!?-+*/_'
+motif='AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 .,;:!?-+*/_='
 for _ in $(seq 1 500); do
     printf '%s\n' "$motif" >> "$TMP_DIR/gros.txt"
 done
+if [ "$(wc -c < "$TMP_DIR/gros.txt")" -ne 25000 ]; then
+    echo "ECHEC : gros.txt doit faire 25000 octets"
+    exit 1
+fi
 
 : > "$TMP_DIR/mot_coupe.txt"
 for _ in $(seq 1 2046); do

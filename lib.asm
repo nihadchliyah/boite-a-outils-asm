@@ -1,10 +1,14 @@
 ; lib.asm - Bibliotheque de fonctions conformes a la convention System V AMD64
-; Exporte : longueur, ecrire_chaine, entier_vers_decimal, en_majuscules,
-;           compter_lignes, ouvrir_entree.
+; Exporte : longueur, ecrire_chaine, afficher_erreur, entier_vers_decimal,
+;           en_majuscules, compter_lignes, ouvrir_entree.
+
+section .rodata
+    err_sep db " : ", 0
 
 section .text
     global longueur
     global ecrire_chaine
+    global afficher_erreur
     global entier_vers_decimal
     global en_majuscules
     global compter_lignes
@@ -52,6 +56,39 @@ ecrire_chaine:
     mov rdi, rbx                ; Descripteur de destination
     mov rsi, r12                ; Adresse du tampon
     syscall
+
+    add rsp, 8
+    pop r12
+    pop rbx
+    ret
+
+; ------------------------------------------------------------------------------
+; afficher_erreur(programme, message)
+; Role    : Affiche "<programme> : <message>" sur la sortie d'erreur (fd 2).
+; Entrees : rdi = nom du programme (const char *programme)
+;           rsi = message d'erreur termine par '\0' (const char *message)
+; Retour  : aucun (void)
+; Registres modifies : rax, rcx, rdi, rsi, rdx, r11
+; ------------------------------------------------------------------------------
+afficher_erreur:
+    push rbx
+    push r12
+    sub rsp, 8                  ; Alignement de rsp sur 16 octets avant call
+
+    mov rbx, rdi                ; rbx = nom du programme
+    mov r12, rsi                ; r12 = message d'erreur
+
+    mov edi, 2
+    mov rsi, rbx
+    call ecrire_chaine
+
+    mov edi, 2
+    mov rsi, err_sep
+    call ecrire_chaine
+
+    mov edi, 2
+    mov rsi, r12
+    call ecrire_chaine
 
     add rsp, 8
     pop r12

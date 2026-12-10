@@ -5,14 +5,16 @@ extern ouvrir_entree
 extern compter_lignes
 extern entier_vers_decimal
 extern ecrire_chaine
+extern afficher_erreur
 
 section .data
     ; Tableau de trois compteurs 64 bits : [0]=octets, [8]=lignes, [16]=mots
-    compteurs dq 0, 0, 0
-    msg_usage db "compte : usage : compte [FICHIER]", 10, 0
-    msg_err_open db "compte : impossible d'ouvrir le fichier", 10, 0
-    msg_err_read db "compte : erreur de lecture", 10, 0
-    msg_err_write db "compte : erreur d'ecriture", 10, 0
+    compteurs     dq 0, 0, 0
+    nom_prog      db "compte", 0
+    msg_usage     db "usage : compte [FICHIER]", 10, 0
+    msg_err_open  db "impossible d'ouvrir le fichier", 10, 0
+    msg_err_read  db "erreur de lecture", 10, 0
+    msg_err_write db "erreur d'ecriture", 10, 0
 
 section .bss
     tampon resb 4096            ; Tampon de lecture par blocs de 4096 octets
@@ -22,17 +24,20 @@ section .text
     global _start
 
 _start:
+    xor r14, r14                ; r14 = descripteur d'entree (0 = stdin)
     mov rdi, [rsp]              ; rdi = argc
     lea rsi, [rsp + 8]          ; rsi = argv
 
+    mov rbx, msg_usage
     cmp rdi, 2
-    jg .err_usage
+    jg .erreur
 
     ; Ouverture de stdin (0) ou du fichier argv[1]
     call ouvrir_entree
+    mov rbx, msg_err_open
     cmp rax, 0
-    jl .err_open
-    mov r14, rax                ; r14 = descripteur d'entree
+    jl .erreur
+    mov r14, rax
     xor r13, r13                ; r13 = etat dans_mot (0 = hors mot, 1 = dans un mot)
 
 .boucle_lecture:
@@ -43,8 +48,9 @@ _start:
     mov rdx, 4096
     syscall
 
+    mov rbx, msg_err_read
     cmp rax, 0
-    jl .err_read                ; Erreur de lecture
+    jl .erreur                  ; Erreur de lecture
     je .formater_sortie         ; Fin de fichier
 
     mov r12, rax                ; r12 = nombre d'octets lus dans ce bloc
@@ -113,37 +119,17 @@ _start:
     mov edi, 1                  ; Sortie standard
     mov rsi, sortie
     call ecrire_chaine
+    mov rbx, msg_err_write
     cmp rax, 0
-    jl .err_write
+    jl .erreur
 
     xor r15, r15                ; Code de sortie 0
     jmp .fermer_et_quitter
 
-.err_usage:
-    mov edi, 2
-    mov rsi, msg_usage
-    call ecrire_chaine
-    mov r15, 1
-    jmp .quitter
-
-.err_open:
-    mov edi, 2
-    mov rsi, msg_err_open
-    call ecrire_chaine
-    mov r15, 1
-    jmp .quitter
-
-.err_read:
-    mov edi, 2
-    mov rsi, msg_err_read
-    call ecrire_chaine
-    mov r15, 1
-    jmp .fermer_et_quitter
-
-.err_write:
-    mov edi, 2
-    mov rsi, msg_err_write
-    call ecrire_chaine
+.erreur:
+    mov rdi, nom_prog
+    mov rsi, rbx
+    call afficher_erreur
     mov r15, 1
 
 .fermer_et_quitter:
