@@ -41,12 +41,12 @@ _start:
     cmp r12, 256
     jge .inverser
 
-    ; Lecture octet par octet jusqu'au premier LF ou EOF
+    ; Lecture par bloc jusqu'a 256 octets au total
     mov rax, 0                  ; Numero du syscall sys_read
     mov rdi, r14
-    mov rsi, tampon
-    add rsi, r12
-    mov rdx, 1
+    lea rsi, [tampon + r12]     ; Suite du tampon deja rempli
+    mov rdx, 256
+    sub rdx, r12                ; Place restante avant la limite de 256 octets
     syscall
 
     mov rbx, msg_err_read
@@ -55,11 +55,16 @@ _start:
     je .fin_lecture             ; Fin de fichier (EOF)
 
     mov r13, 1                  ; Au moins un octet lu
-    cmp byte [tampon + r12], 10 ; Saut de ligne LF
-    je .inverser
+    mov r8, r12
+    add r8, rax                 ; r8 = fin de la tranche lue dans ce bloc
 
+.chercher_lf:
+    cmp r12, r8
+    jge .boucle_lecture
+    cmp byte [tampon + r12], 10 ; Saut de ligne LF : fin de la premiere ligne
+    je .inverser
     inc r12
-    jmp .boucle_lecture
+    jmp .chercher_lf
 
 .fin_lecture:
     cmp r13, 0                  ; Entree totalement vide : aucune sortie
