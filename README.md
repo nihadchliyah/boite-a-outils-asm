@@ -37,14 +37,20 @@ sudo apt-get install -y binutils-x86-64-linux-gnu qemu-user-static
 ## Structure
 
 - `lib.asm` : bibliothèque de sept fonctions System V AMD64 (`longueur`, `ecrire_chaine`, `afficher_erreur`, `entier_vers_decimal`, `en_majuscules`, `compter_lignes`, `ouvrir_entree`).
-- `majuscules.asm` : filtre de mise en majuscules utilisant `lib.asm`.
-- `compte.asm` : compteur d'octets, lignes et mots utilisant `lib.asm`.
-- `inverse.asm` : filtre d'inversion de la première ligne utilisant `lib.asm`.
+- `texte.h` : interface C des cinq fonctions exposées par la bibliothèque statique `libtexte.a`.
+- `majuscules.asm`, `compte.asm`, `inverse.asm` : trois filtres texte en assembleur x86-64 utilisant `lib.asm`.
 - `test_lib.asm` : programme de tests unitaires de `lib.asm` (vérification des résultats et des six registres préservés `rbx`, `rbp`, `r12`-`r15`).
-- `Makefile` : assemblage unique de `lib.o`, édition de liens des exécutables (`majuscules`, `compte`, `inverse`, `test_lib`), cibles `all`, `test` et `clean` avec détection d'architecture (`uname -m`).
-- `tests.sh` : suite de 22 tests automatisés comparant chaque filtre aux oracles Unix (`tr`, `wc`, `rev`) et vérifiant les cas d'erreur.
-- `README.md` : documentation du projet, tableau de l'ABI System V, traces `strace` et session GDB.
-- `.gitignore` : exclusion des fichiers objets (`.o`), des exécutables (`majuscules`, `compte`, `inverse`, `test_lib`) et des fichiers temporaires.
+- `main.c` : démonstration C liée à `libtexte.a` (`demo`).
+- `tests_c.c` : suite de 15 tests unitaires en C comparant `libtexte.a` à la `libc` (`strlen`, `toupper`, `snprintf`).
+- `reference.c` : implémentations C équivalentes (`en_majuscules_c`, `compter_lignes_c`) pour le désassemblage et le chronométrage.
+- `chrono.c` : programme de mesure par médiane sur 7 essais (`chrono-O0` et `chrono-O2`).
+- `matrice.c` : mesure de localité mémoire sur matrice `4096 × 4096 int` (lignes vs colonnes).
+- `arm/` : implémentation AArch64 (`compter_lignes.s` et `test_arm.c`) selon l'ABI AAPCS64.
+- `Makefile` : cibles `all`, `test`, `desassemblage`, `mesures`, `arm` et `clean` avec détection d'architecture (`uname -m`).
+- `tests.sh` : suite de 22 tests shell comparant chaque filtre aux oracles Unix (`tr`, `wc`, `rev`) et vérifiant les cas d'erreur.
+- `docs/rapport.md` : rapport technique complet (listings annotés, chronométrages, localité mémoire, option AArch64 et analyse GPU).
+- `README.md` : présentation générale, usage et traces `strace` / `gdb`.
+- `.gitignore` : exclusion des fichiers objets (`.o`), archives (`.a`), exécutables et fichiers temporaires.
 
 ## Bibliothèque `lib.asm` (convention System V AMD64)
 
@@ -68,21 +74,18 @@ Lancer la compilation complète avec :
 make
 ```
 
-`Makefile` assemble `lib.asm` une seule fois en `lib.o` avec `nasm -f elf64 -g -F dwarf`, assemble chaque programme puis lie `lib.o` pour produire `majuscules`, `compte`, `inverse` et `test_lib` en ELF 64-bit x86-64 statiquement liés :
+`Makefile` assemble `lib.asm` une seule fois en `lib.o` avec `nasm -f elf64 -g -F dwarf`, crée `libtexte.a` via `ar rcs`, puis lie les exécutables assembleur (`majuscules`, `compte`, `inverse`, `test_lib`) et les programmes C (`demo`, `tests_c`) en exécutables PIE sans `-no-pie`.
+
+## Tests, désassemblage et mesures
 
 ```bash
-file majuscules compte inverse test_lib
+make test           # lance test_lib, tests.sh (22 cas) et tests_c (15 cas)
+make desassemblage  # ecrit objdump -d -M intel dans docs/
+make mesures        # lance chrono-O0, chrono-O2 et matrice
+make arm            # compile et execute l'option AArch64 (AAPCS64)
 ```
 
-## Tests
-
-Exécuter l'ensemble des tests avec :
-
-```bash
-make test
-```
-
-`make test` exécute d'abord `./test_lib` (11 vérifications sur les 6 fonctions de `lib.asm` et sur l'intégrité des registres `rbx`, `rbp`, `r12` à `r15`), puis lance `tests.sh` (22 cas couvrant entrée standard, fichiers en argument, gros volumes > 4096 octets, fichiers inexistants, répertoires, `/dev/full` et arguments en trop).
+Les analyses détaillées sont regroupées dans [docs/rapport.md](docs/rapport.md).
 
 ## Utilisation
 
