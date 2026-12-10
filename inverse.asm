@@ -3,12 +3,14 @@
 
 extern ouvrir_entree
 extern ecrire_chaine
+extern afficher_erreur
 
 section .data
-    msg_usage db "inverse : usage : inverse [FICHIER]", 10, 0
-    msg_err_open db "inverse : impossible d'ouvrir le fichier", 10, 0
-    msg_err_read db "inverse : erreur de lecture", 10, 0
-    msg_err_write db "inverse : erreur d'ecriture", 10, 0
+    nom_prog      db "inverse", 0
+    msg_usage     db "usage : inverse [FICHIER]", 10, 0
+    msg_err_open  db "impossible d'ouvrir le fichier", 10, 0
+    msg_err_read  db "erreur de lecture", 10, 0
+    msg_err_write db "erreur d'ecriture", 10, 0
 
 section .bss
     tampon resb 258             ; 256 caracteres utiles + LF + octet nul
@@ -17,17 +19,20 @@ section .text
     global _start
 
 _start:
+    xor r14, r14                ; r14 = descripteur d'entree (0 = stdin)
     mov rdi, [rsp]              ; rdi = argc
     lea rsi, [rsp + 8]          ; rsi = argv
 
+    mov rbx, msg_usage
     cmp rdi, 2
-    jg .err_usage
+    jg .erreur
 
     ; Ouverture de stdin (0) ou du fichier argv[1]
     call ouvrir_entree
+    mov rbx, msg_err_open
     cmp rax, 0
-    jl .err_open
-    mov r14, rax                ; r14 = descripteur d'entree
+    jl .erreur
+    mov r14, rax
 
     xor r12, r12                ; r12 = nombre de caracteres utiles lus (hors LF)
     xor r13, r13                ; r13 = 1 si au moins un octet a ete lu
@@ -44,8 +49,9 @@ _start:
     mov rdx, 1
     syscall
 
+    mov rbx, msg_err_read
     cmp rax, 0
-    jl .err_read                ; Erreur de lecture
+    jl .erreur                  ; Erreur de lecture
     je .fin_lecture             ; Fin de fichier (EOF)
 
     mov r13, 1                  ; Au moins un octet lu
@@ -87,38 +93,18 @@ _start:
     mov edi, 1                  ; Sortie standard
     mov rsi, tampon
     call ecrire_chaine
+    mov rbx, msg_err_write
     cmp rax, 0
-    jl .err_write
+    jl .erreur
 
 .succes:
     xor r15, r15                ; Code de sortie 0
     jmp .fermer_et_quitter
 
-.err_usage:
-    mov edi, 2
-    mov rsi, msg_usage
-    call ecrire_chaine
-    mov r15, 1
-    jmp .quitter
-
-.err_open:
-    mov edi, 2
-    mov rsi, msg_err_open
-    call ecrire_chaine
-    mov r15, 1
-    jmp .quitter
-
-.err_read:
-    mov edi, 2
-    mov rsi, msg_err_read
-    call ecrire_chaine
-    mov r15, 1
-    jmp .fermer_et_quitter
-
-.err_write:
-    mov edi, 2
-    mov rsi, msg_err_write
-    call ecrire_chaine
+.erreur:
+    mov rdi, nom_prog
+    mov rsi, rbx
+    call afficher_erreur
     mov r15, 1
 
 .fermer_et_quitter:

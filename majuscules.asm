@@ -3,13 +3,14 @@
 
 extern ouvrir_entree
 extern en_majuscules
-extern ecrire_chaine
+extern afficher_erreur
 
 section .data
-    msg_usage db "majuscules : usage : majuscules [FICHIER]", 10, 0
-    msg_err_open db "majuscules : impossible d'ouvrir le fichier", 10, 0
-    msg_err_read db "majuscules : erreur de lecture", 10, 0
-    msg_err_write db "majuscules : erreur d'ecriture", 10, 0
+    nom_prog      db "majuscules", 0
+    msg_usage     db "usage : majuscules [FICHIER]", 10, 0
+    msg_err_open  db "impossible d'ouvrir le fichier", 10, 0
+    msg_err_read  db "erreur de lecture", 10, 0
+    msg_err_write db "erreur d'ecriture", 10, 0
 
 section .bss
     tampon resb 4096            ; Tampon de lecture et d'ecriture (4096 octets)
@@ -18,17 +19,20 @@ section .text
     global _start
 
 _start:
+    xor r14, r14                ; r14 = descripteur d'entree (0 = stdin)
     mov rdi, [rsp]              ; rdi = argc
     lea rsi, [rsp + 8]          ; rsi = argv
 
+    mov rbx, msg_usage
     cmp rdi, 2
-    jg .err_usage
+    jg .erreur
 
     ; Ouverture de stdin (0) ou du fichier argv[1]
     call ouvrir_entree
+    mov rbx, msg_err_open
     cmp rax, 0
-    jl .err_open
-    mov r14, rax                ; r14 = descripteur d'entree (preserve par call/syscall)
+    jl .erreur
+    mov r14, rax
 
 .boucle_lecture:
     ; Appel systeme read(r14, tampon, 4096)
@@ -38,8 +42,9 @@ _start:
     mov rdx, 4096               ; Taille maximale du bloc
     syscall
 
+    mov rbx, msg_err_read
     cmp rax, 0
-    jl .err_read                ; Erreur de lecture (ex : repertoire)
+    jl .erreur                  ; Erreur de lecture (ex : repertoire)
     je .fin_lecture             ; Fin de fichier (EOF)
 
     mov r12, rax                ; r12 = nombre d'octets lus
@@ -56,8 +61,9 @@ _start:
     mov rdx, r12
     syscall
 
+    mov rbx, msg_err_write
     cmp rax, 0
-    jl .err_write               ; Erreur d'ecriture (ex : /dev/full)
+    jl .erreur                  ; Erreur d'ecriture (ex : /dev/full)
 
     jmp .boucle_lecture
 
@@ -65,31 +71,10 @@ _start:
     xor r15, r15                ; Code de sortie 0
     jmp .fermer_et_quitter
 
-.err_usage:
-    mov edi, 2
-    mov rsi, msg_usage
-    call ecrire_chaine
-    mov r15, 1
-    jmp .quitter
-
-.err_open:
-    mov edi, 2
-    mov rsi, msg_err_open
-    call ecrire_chaine
-    mov r15, 1
-    jmp .quitter
-
-.err_read:
-    mov edi, 2
-    mov rsi, msg_err_read
-    call ecrire_chaine
-    mov r15, 1
-    jmp .fermer_et_quitter
-
-.err_write:
-    mov edi, 2
-    mov rsi, msg_err_write
-    call ecrire_chaine
+.erreur:
+    mov rdi, nom_prog
+    mov rsi, rbx
+    call afficher_erreur
     mov r15, 1
 
 .fermer_et_quitter:
