@@ -97,3 +97,5 @@ _start:
     mov rax, 60                 ; Numero du syscall sys_exit
     mov rdi, r15
     syscall
+
+section .note.GNU-stack noalloc noexec nowrite progbits
