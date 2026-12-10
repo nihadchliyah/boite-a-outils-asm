@@ -22,12 +22,12 @@ endif
 
 FILTERS := majuscules compte inverse
 ASM_BINS := $(FILTERS) test_lib
-BINS := $(ASM_BINS) demo
+BINS := $(ASM_BINS) demo tests_c
 OBJS := $(ASM_BINS:=.o) lib.o
 
 .PHONY: all test clean
 
-all: $(FILTERS) test_lib libtexte.a demo
+all: $(FILTERS) test_lib libtexte.a demo tests_c
 
 $(ASM_BINS): %: %.o lib.o
 	$(LD) -o $@ $< lib.o
@@ -41,9 +41,13 @@ libtexte.a: lib.o
 demo: main.c libtexte.a texte.h
 	$(CC) $(CFLAGS) main.c -L. -ltexte -o $@
 
+tests_c: tests_c.c libtexte.a texte.h
+	$(CC) $(CFLAGS) tests_c.c -L. -ltexte -o $@
+
 test: all
 	$(RUN) ./test_lib
 	RUN="$(RUN)" bash ./tests.sh
+	$(RUN) ./tests_c
 
 clean:
 	rm -f $(OBJS) libtexte.a $(BINS)
