@@ -12,12 +12,16 @@ ifeq ($(ARCH),x86_64)
 	OBJDUMP := objdump
 	LD := ld
 	RUN :=
+	CC_ARM := aarch64-linux-gnu-gcc
+	RUN_ARM := qemu-aarch64 -L /usr/aarch64-linux-gnu
 else
 	CC := x86_64-linux-gnu-gcc
 	AR := x86_64-linux-gnu-ar
 	OBJDUMP := x86_64-linux-gnu-objdump
 	LD := $(shell command -v x86_64-linux-gnu-ld 2>/dev/null || echo "ld -m elf_x86_64")
 	RUN := qemu-x86_64 -L /usr/x86_64-linux-gnu
+	CC_ARM := gcc
+	RUN_ARM :=
 endif
 
 FILTERS := majuscules compte inverse
@@ -25,7 +29,7 @@ ASM_BINS := $(FILTERS) test_lib
 BINS := $(ASM_BINS) demo tests_c chrono-O0 chrono-O2 matrice
 OBJS := $(ASM_BINS:=.o) lib.o reference-O0.o reference-O2.o
 
-.PHONY: all test desassemblage mesures clean
+.PHONY: all test desassemblage mesures arm clean
 
 all: $(FILTERS) test_lib libtexte.a demo tests_c
 
@@ -64,6 +68,12 @@ mesures: chrono-O0 chrono-O2 matrice
 	$(RUN) ./chrono-O2
 	./matrice
 
+arm/test_arm: arm/test_arm.c arm/compter_lignes.s
+	$(CC_ARM) $(CFLAGS) arm/test_arm.c arm/compter_lignes.s -o $@
+
+arm: arm/test_arm
+	$(RUN_ARM) ./arm/test_arm
+
 desassemblage: lib.o reference-O0.o reference-O2.o
 	mkdir -p docs
 	$(OBJDUMP) -d -M intel lib.o > docs/desassemblage-lib.txt
@@ -76,4 +86,4 @@ test: all
 	$(RUN) ./tests_c
 
 clean:
-	rm -f $(OBJS) libtexte.a $(BINS)
+	rm -f $(OBJS) libtexte.a $(BINS) arm/test_arm
