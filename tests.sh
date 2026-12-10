@@ -6,33 +6,31 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 TESTS_REUSSIS=0
 
-# Execute un filtre avec le prefixe RUN eventuel (ex: qemu-x86_64 sur ARM64)
+# Execute un programme avec le prefixe RUN eventuel (ex: qemu-x86_64 sur ARM64)
 exec_prog() {
     local prog="$1"
+    shift
     if [ -n "${RUN:-}" ]; then
-        $RUN "./$prog"
+        $RUN "./$prog" "$@"
     else
-        "./$prog"
+        "./$prog" "$@"
     fi
 }
 
-# Compare octet par octet la sortie du programme avec celle de l'oracle
-verifier_test() {
+# Compare octet par octet la sortie (stdin) avec l'oracle
+verifier_stdin() {
     local nom="$1"
     local prog="$2"
     local entree="$TMP_DIR/in"
     local attendu="$TMP_DIR/exp"
     local obtenu="$TMP_DIR/out"
+    local err="$TMP_DIR/err"
 
     printf "Test : %s ... " "$nom"
 
-    if ! exec_prog "$prog" < "$entree" > "$obtenu"; then
+    if ! exec_prog "$prog" < "$entree" > "$obtenu" 2> "$err"; then
         echo "ECHEC (code de retour non nul)"
-        echo "Cas fautif : $nom"
-        echo "Sortie attendue :"
-        cat -A "$attendu"
-        echo "Sortie obtenue :"
-        cat -A "$obtenu"
+        cat "$err"
         exit 1
     fi
 
@@ -43,6 +41,93 @@ verifier_test() {
         cat -A "$attendu"
         echo "Sortie obtenue :"
         cat -A "$obtenu"
+        exit 1
+    fi
+
+    if [ -s "$err" ]; then
+        echo "ECHEC (sortie d'erreur non vide)"
+        cat "$err"
+        exit 1
+    fi
+
+    echo "OK"
+    TESTS_REUSSIS=$((TESTS_REUSSIS + 1))
+}
+
+# Compare octet par octet la sortie (fichier en argument) avec l'oracle
+verifier_fichier() {
+    local nom="$1"
+    local prog="$2"
+    local fichier="$3"
+    local attendu="$TMP_DIR/exp"
+    local obtenu="$TMP_DIR/out"
+    local err="$TMP_DIR/err"
+
+    printf "Test : %s ... " "$nom"
+
+    if ! exec_prog "$prog" "$fichier" > "$obtenu" 2> "$err"; then
+        echo "ECHEC (code de retour non nul)"
+        cat "$err"
+        exit 1
+    fi
+
+    if ! cmp -s "$attendu" "$obtenu"; then
+        echo "ECHEC"
+        echo "Cas fautif : $nom"
+        echo "Sortie attendue :"
+        cat -A "$attendu"
+        echo "Sortie obtenue :"
+        cat -A "$obtenu"
+        exit 1
+    fi
+
+    if [ -s "$err" ]; then
+        echo "ECHEC (sortie d'erreur non vide)"
+        cat "$err"
+        exit 1
+    fi
+
+    echo "OK"
+    TESTS_REUSSIS=$((TESTS_REUSSIS + 1))
+}
+
+# Verifie un cas d'erreur : code 1, stdout vide (si non /dev/full), message sur stderr commencant par le nom du filtre
+verifier_erreur() {
+    local nom="$1"
+    local prog="$2"
+    local verif_stdout="$3"
+    shift 3
+    local obtenu="$TMP_DIR/out"
+    local err="$TMP_DIR/err"
+    local rc=0
+
+    printf "Test : %s ... " "$nom"
+
+    if [ "$verif_stdout" = "devfull" ]; then
+        exec_prog "$prog" "$@" < "$TMP_DIR/in" > /dev/full 2> "$err" || rc=$?
+    else
+        exec_prog "$prog" "$@" < "$TMP_DIR/in" > "$obtenu" 2> "$err" || rc=$?
+    fi
+
+    if [ "$rc" -ne 1 ]; then
+        echo "ECHEC (code attendu 1, obtenu $rc)"
+        exit 1
+    fi
+
+    if [ "$verif_stdout" = "vide" ] && [ -s "$obtenu" ]; then
+        echo "ECHEC (sortie standard non vide)"
+        cat -A "$obtenu"
+        exit 1
+    fi
+
+    if [ ! -s "$err" ]; then
+        echo "ECHEC (aucun message sur stderr)"
+        exit 1
+    fi
+
+    if ! grep -q "^${prog} " "$err"; then
+        echo "ECHEC (le message stderr ne commence pas par '$prog ')"
+        cat "$err"
         exit 1
     fi
 
@@ -59,74 +144,87 @@ oracle_compte() {
     printf '%s %s %s\n' "$octets" "$lignes" "$mots" > "$attendu"
 }
 
-# --- Tests majuscules ---
+# --- Generation des jeux de donnees ---
 
-# 1. Entree vide
-printf '' > "$TMP_DIR/in"
-tr a-z A-Z < "$TMP_DIR/in" > "$TMP_DIR/exp"
-verifier_test "majuscules - entree vide" "majuscules"
-
-# 2. Plusieurs lignes, chiffres et ponctuation
-printf 'Bonjour 123!\nTest: abc-XYZ, [42].\nFin du test.\n' > "$TMP_DIR/in"
-tr a-z A-Z < "$TMP_DIR/in" > "$TMP_DIR/exp"
-verifier_test "majuscules - multilignes chiffres ponctuation" "majuscules"
-
-# 3. Texte ASCII de 25000 octets (50 octets * 500 repetitions)
-: > "$TMP_DIR/in"
+: > "$TMP_DIR/gros.txt"
 motif='AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 .,;:!?-+*/_'
 for _ in $(seq 1 500); do
-    printf '%s\n' "$motif" >> "$TMP_DIR/in"
+    printf '%s\n' "$motif" >> "$TMP_DIR/gros.txt"
 done
+
+: > "$TMP_DIR/mot_coupe.txt"
+for _ in $(seq 1 2046); do
+    printf 'a ' >> "$TMP_DIR/mot_coupe.txt"
+done
+printf 'xMOT_COUPE_ICI\tdeux\ntrois quatre\n' >> "$TMP_DIR/mot_coupe.txt"
+
+mkdir -p "$TMP_DIR/dossier"
+
+# --- Tests majuscules ---
+
+printf '' > "$TMP_DIR/in"
 tr a-z A-Z < "$TMP_DIR/in" > "$TMP_DIR/exp"
-verifier_test "majuscules - texte ASCII 25000 octets" "majuscules"
+verifier_stdin "majuscules - stdin vide" "majuscules"
+
+printf 'Bonjour 123!\nTest: abc-XYZ, [42].\nFin du test.\n' > "$TMP_DIR/in"
+tr a-z A-Z < "$TMP_DIR/in" > "$TMP_DIR/exp"
+verifier_stdin "majuscules - stdin multilignes" "majuscules"
+
+cp "$TMP_DIR/gros.txt" "$TMP_DIR/in"
+tr a-z A-Z < "$TMP_DIR/in" > "$TMP_DIR/exp"
+verifier_stdin "majuscules - stdin 25000 octets" "majuscules"
+verifier_fichier "majuscules - fichier 25000 octets" "majuscules" "$TMP_DIR/gros.txt"
 
 # --- Tests compte ---
 
-# 4. Entree vide -> 0 0 0
 printf '' > "$TMP_DIR/in"
 oracle_compte "$TMP_DIR/in" "$TMP_DIR/exp"
-verifier_test "compte - entree vide" "compte"
+verifier_stdin "compte - stdin vide" "compte"
 
-# 5. Plusieurs mots, lignes, espaces et tabulations
 printf '  un\tdeux\ntrois   quatre\t\n\tcinq six\n' > "$TMP_DIR/in"
 oracle_compte "$TMP_DIR/in" "$TMP_DIR/exp"
-verifier_test "compte - mots lignes espaces et tabulations" "compte"
+verifier_stdin "compte - stdin mots lignes espaces tabulations" "compte"
 
-# 6. Plus de 4096 octets avec mot coupe a cheval sur la frontiere 4096
-: > "$TMP_DIR/in"
-for _ in $(seq 1 2046); do
-    printf 'a ' >> "$TMP_DIR/in"
-done
-printf 'xMOT_COUPE_ICI\tdeux\ntrois quatre\n' >> "$TMP_DIR/in"
+cp "$TMP_DIR/mot_coupe.txt" "$TMP_DIR/in"
 oracle_compte "$TMP_DIR/in" "$TMP_DIR/exp"
-verifier_test "compte - plus de 4096 octets et mot coupe" "compte"
+verifier_stdin "compte - stdin > 4096 octets mot coupe" "compte"
+verifier_fichier "compte - fichier > 4096 octets mot coupe" "compte" "$TMP_DIR/mot_coupe.txt"
 
 # --- Tests inverse ---
 
-# 7. Entree vide -> aucune sortie
 printf '' > "$TMP_DIR/in"
 rev < "$TMP_DIR/in" > "$TMP_DIR/exp"
-verifier_test "inverse - entree vide" "inverse"
+verifier_stdin "inverse - stdin vide" "inverse"
 
-# 8. Texte simple bonjour -> ruojnob
 printf 'bonjour\n' > "$TMP_DIR/in"
 rev < "$TMP_DIR/in" > "$TMP_DIR/exp"
-verifier_test "inverse - texte simple bonjour" "inverse"
+verifier_stdin "inverse - stdin bonjour" "inverse"
 
-# 9. Chiffres et caracteres speciaux sur une ligne
-printf 'Lab42: x86-64 & ASM! [2026]\n' > "$TMP_DIR/in"
-rev < "$TMP_DIR/in" > "$TMP_DIR/exp"
-verifier_test "inverse - chiffres et caracteres speciaux" "inverse"
+printf 'Lab42: x86-64 & ASM! [2026]\n' > "$TMP_DIR/ligne.txt"
+rev < "$TMP_DIR/ligne.txt" > "$TMP_DIR/exp"
+verifier_fichier "inverse - fichier chiffres et speciaux" "inverse" "$TMP_DIR/ligne.txt"
 
-# 10. Ligne sans saut de ligne final
 printf 'azerty' > "$TMP_DIR/in"
 printf '%s\n' "$(rev < "$TMP_DIR/in")" > "$TMP_DIR/exp"
-verifier_test "inverse - ligne sans LF final" "inverse"
+verifier_stdin "inverse - stdin sans LF final" "inverse"
 
-# 11. Ligne vide terminee par LF
-printf '\n' > "$TMP_DIR/in"
-rev < "$TMP_DIR/in" > "$TMP_DIR/exp"
-verifier_test "inverse - ligne vide avec LF" "inverse"
+# --- Tests de gestion d'erreurs ---
+
+printf '' > "$TMP_DIR/in"
+verifier_erreur "majuscules - fichier inexistant" "majuscules" "vide" "$TMP_DIR/absent.txt"
+verifier_erreur "compte - fichier inexistant" "compte" "vide" "$TMP_DIR/absent.txt"
+verifier_erreur "inverse - fichier inexistant" "inverse" "vide" "$TMP_DIR/absent.txt"
+
+verifier_erreur "majuscules - repertoire en argument" "majuscules" "vide" "$TMP_DIR/dossier"
+verifier_erreur "compte - repertoire en argument" "compte" "vide" "$TMP_DIR/dossier"
+verifier_erreur "inverse - repertoire en argument" "inverse" "vide" "$TMP_DIR/dossier"
+
+verifier_erreur "majuscules - trop d'arguments" "majuscules" "vide" "$TMP_DIR/ligne.txt" "$TMP_DIR/gros.txt"
+
+printf 'bonjour\n' > "$TMP_DIR/in"
+verifier_erreur "majuscules - ecriture /dev/full" "majuscules" "devfull"
+verifier_erreur "compte - ecriture /dev/full" "compte" "devfull"
+verifier_erreur "inverse - ecriture /dev/full" "inverse" "devfull"
 
 echo "Total tests reussis : $TESTS_REUSSIS"
 exit 0

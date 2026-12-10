@@ -2,11 +2,13 @@
 
 ## Présentation
 
-Ce projet regroupe trois filtres de traitement de texte écrits en assembleur x86-64 (syntaxe Intel, NASM) sous Linux, sans aucune dépendance à la bibliothèque C (`libc`). Chaque programme interagit directement avec le noyau via l'instruction `syscall` (`sys_read`, `sys_write`, `sys_exit`) depuis le point d'entrée `_start` :
+Ce projet regroupe trois filtres de traitement de texte écrits en assembleur x86-64 (syntaxe Intel, NASM) sous Linux, sans aucune dépendance à la bibliothèque C (`libc`). Le code commun est factorisé dans une bibliothèque (`lib.asm`) respectant la convention d'appel System V AMD64 :
 
 - `majuscules` : convertit les lettres ASCII minuscules (`'a'` à `'z'`) en majuscules par blocs de 4096 octets.
-- `compte` : compte le nombre total d'octets, de lignes et de mots sur l'entrée standard et affiche le résultat sous la forme `octets lignes mots`.
-- `inverse` : lit la première ligne de l'entrée standard (256 caractères maximum) et l'affiche à l'envers suivie d'un saut de ligne.
+- `compte` : compte le nombre total d'octets, de lignes et de mots et affiche le résultat sous la forme `octets lignes mots`.
+- `inverse` : lit la première ligne (256 caractères maximum) et l'affiche à l'envers suivie d'un saut de ligne.
+
+Chaque filtre accepte un fichier optionnel en argument (`./filtre FICHIER`) ou lit l'entrée standard sans argument, et signale toute erreur système (`open`, `read`, `write` ou arguments en trop) sur la sortie d'erreur (`fd 2`) avec un code de sortie `1`.
 
 ## Prérequis
 
@@ -16,14 +18,14 @@ Les outils suivants sont nécessaires pour assembler, lier, tester et déboguer 
 - **GNU Binutils** (`ld`, `file`) : éditeur de liens et inspection des binaires ELF.
 - **Make** (`make`) : automatisation de la compilation et des tests.
 - **Bash** (`bash`, `tr`, `wc`, `rev`) : exécution du script de tests et oracles de comparaison.
-- **GDB** (`gdb`) : débogueur GNU.
+- **GDB** (`gdb`) et **strace** (`strace`) : débogage et trace des appels système.
 - **QEMU user-mode** (`qemu-user` / `qemu-user-static`) : requis uniquement sur architecture ARM64 pour exécuter les binaires x86-64, avec `binutils-x86-64-linux-gnu` pour l'édition de liens croisée.
 
 Installation sous Ubuntu / Debian (x86-64) :
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y nasm binutils make bash gdb file
+sudo apt-get install -y nasm binutils make bash gdb strace file
 ```
 
 Sur une machine ARM64 (Ubuntu / Debian), ajouter l'outillage croisé x86-64 et QEMU :
@@ -34,13 +36,28 @@ sudo apt-get install -y binutils-x86-64-linux-gnu qemu-user-static
 
 ## Structure
 
-- `majuscules.asm` : source assembleur du filtre de mise en majuscules.
-- `compte.asm` : source assembleur du compteur d'octets, lignes et mots.
-- `inverse.asm` : source assembleur du filtre d'inversion de la première ligne.
-- `Makefile` : règles de compilation (`all`), de test (`test`) et de nettoyage (`clean`), avec détection d'architecture via `uname -m` (`LD` et `RUN`).
-- `tests.sh` : suite de tests automatisés comparant chaque programme aux utilitaires Unix (`tr`, `wc`, `rev`).
-- `README.md` : documentation du projet et exemple de session de débogage GDB.
-- `.gitignore` : exclusion des fichiers objets (`.o`), des exécutables et des fichiers temporaires.
+- `lib.asm` : bibliothèque de six fonctions System V AMD64 (`longueur`, `ecrire_chaine`, `entier_vers_decimal`, `en_majuscules`, `compter_lignes`, `ouvrir_entree`).
+- `majuscules.asm` : filtre de mise en majuscules utilisant `lib.asm`.
+- `compte.asm` : compteur d'octets, lignes et mots utilisant `lib.asm`.
+- `inverse.asm` : filtre d'inversion de la première ligne utilisant `lib.asm`.
+- `test_lib.asm` : programme de tests unitaires de `lib.asm` (vérification des résultats et des six registres préservés `rbx`, `rbp`, `r12`-`r15`).
+- `Makefile` : assemblage unique de `lib.o`, édition de liens des exécutables (`majuscules`, `compte`, `inverse`, `test_lib`), cibles `all`, `test` et `clean` avec détection d'architecture (`uname -m`).
+- `tests.sh` : suite de 22 tests automatisés comparant chaque filtre aux oracles Unix (`tr`, `wc`, `rev`) et vérifiant les cas d'erreur.
+- `README.md` : documentation du projet, tableau de l'ABI System V, traces `strace` et session GDB.
+- `.gitignore` : exclusion des fichiers objets (`.o`), des exécutables (`majuscules`, `compte`, `inverse`, `test_lib`) et des fichiers temporaires.
+
+## Bibliothèque `lib.asm` (convention System V AMD64)
+
+Toutes les fonctions respectent la convention System V AMD64 : arguments dans `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, retour dans `rax`, préservation des registres `rbx`, `rbp`, `r12` à `r15`, et alignement de `rsp` sur 16 octets avant chaque `call`.
+
+| Fonction | Prototype C | Registres d'entrée | Retour dans `rax` |
+| --- | --- | --- | --- |
+| `longueur` | `size_t longueur(const char *chaine)` | `rdi` : adresse d'une chaîne terminée par `\0` | Nombre d'octets avant `\0` |
+| `ecrire_chaine` | `long ecrire_chaine(int fd, const char *chaine)` | `edi` : descripteur ; `rsi` : adresse de la chaîne | Retour de `write` (octets écrits ou `-errno`) |
+| `entier_vers_decimal` | `size_t entier_vers_decimal(unsigned long valeur, char *tampon)` | `rdi` : entier non signé ; `rsi` : tampon (>= 21 octets) | Nombre de chiffres écrits (suivis de `\0`) |
+| `en_majuscules` | `void en_majuscules(char *tampon, size_t n)` | `rdi` : adresse du tampon ; `rsi` : nombre d'octets | Aucun (conversion sur place) |
+| `compter_lignes` | `size_t compter_lignes(const char *tampon, size_t n)` | `rdi` : adresse du tampon ; `rsi` : nombre d'octets | Nombre d'octets `LF` (`10`) |
+| `ouvrir_entree` | `long ouvrir_entree(long argc, char **argv)` | `rdi` : `argc` ; `rsi` : adresse de `argv[0]` | `0` si aucun argument, sinon retour de `open(argv[1], O_RDONLY)` |
 
 ## Compilation
 
@@ -50,47 +67,49 @@ Lancer la compilation complète avec :
 make
 ```
 
-`Makefile` assemble chaque fichier `.asm` avec `nasm -f elf64 -g -F dwarf` puis produit les trois exécutables ELF 64-bit x86-64 statiquement liés (`majuscules`, `compte` et `inverse`) à l'aide de `ld`. Il est possible de vérifier le format des binaires générés avec :
+`Makefile` assemble `lib.asm` une seule fois en `lib.o` avec `nasm -f elf64 -g -F dwarf`, assemble chaque programme puis lie `lib.o` pour produire `majuscules`, `compte`, `inverse` et `test_lib` en ELF 64-bit x86-64 statiquement liés :
 
 ```bash
-file majuscules compte inverse
+file majuscules compte inverse test_lib
 ```
 
 ## Tests
 
-Exécuter la suite de tests automatisés avec :
+Exécuter l'ensemble des tests avec :
 
 ```bash
 make test
 ```
 
-Le script `tests.sh` compile d'abord les binaires si nécessaire, puis exécute 11 cas de test couvrant les entrées vides, les textes multi-lignes, les gros volumes (> 4096 octets et 25 000 octets), les mots coupés entre deux blocs et les fins de ligne.
+`make test` exécute d'abord `./test_lib` (11 vérifications sur les 6 fonctions de `lib.asm` et sur l'intégrité des registres `rbx`, `rbp`, `r12` à `r15`), puis lance `tests.sh` (22 cas couvrant entrée standard, fichiers en argument, gros volumes > 4096 octets, fichiers inexistants, répertoires, `/dev/full` et arguments en trop).
 
 ## Utilisation
 
-### Filtre `majuscules`
+### Lecture sur l'entrée standard
 
 ```bash
-echo "Le Lab 42" | ./majuscules
+echo "Le Lab 42" | ./majuscules       # -> LE LAB 42
+printf 'un deux trois\n' | ./compte    # -> 14 1 3
+echo "bonjour" | ./inverse             # -> ruojnob
 ```
 
-Résultat attendu : `LE LAB 42` (seules les lettres minuscules ASCII `'a'`-`'z'` sont converties ; les majuscules, espaces et chiffres restent inchangés).
-
-### Filtre `compte`
+### Lecture depuis un fichier
 
 ```bash
-printf 'un deux trois\n' | ./compte
+./majuscules rapport.txt
+./compte rapport.txt
+./inverse rapport.txt
 ```
 
-Résultat attendu : `14 1 3` (14 octets lus au total, 1 caractère saut de ligne, 3 mots).
+### Gestion des erreurs
 
-### Filtre `inverse`
+Si l'ouverture, la lecture ou l'écriture échoue, ou si plus d'un fichier est passé en argument, le filtre affiche un message commençant par son nom sur `stderr` (descripteur `2`), n'écrit rien sur `stdout` et termine avec le code `1` :
 
 ```bash
-echo "bonjour" | ./inverse
+./compte absent.txt                    # stderr: compte : impossible d'ouvrir le fichier ; code 1
+./majuscules /tmp                      # stderr: majuscules : erreur de lecture ; code 1
+echo "test" | ./inverse > /dev/full    # stderr: inverse : erreur d'ecriture ; code 1
 ```
-
-Résultat attendu : `ruojnob` (les caractères de la première ligne sont inversés et suivis d'un saut de ligne final).
 
 ## Nettoyage
 
@@ -99,6 +118,51 @@ Supprimer les fichiers objets et les exécutables générés avec :
 ```bash
 make clean
 ```
+
+## Trace des appels système avec `strace`
+
+Les deux traces suivantes ont été capturées sur le filtre `compte` sous Linux x86-64 (sur un poste ARM64, les traces équivalentes s'obtiennent avec `qemu-x86_64 -strace ./compte ...`).
+
+### 1. Lecture réussie d'un fichier (`exemple.txt` contenant `un deux trois\n`)
+
+```text
+execve("./compte", ["./compte", "exemple.txt"], 0x7ffc8b69ad48 /* 8 vars */) = 0
+open("exemple.txt", O_RDONLY)           = 3
+read(3, "un deux trois\n", 4096)        = 14
+read(3, "", 4096)                       = 0
+write(1, "14 1 3\n", 7)                 = 7
+close(3)                                = 0
+exit(0)                                 = ?
++++ exited with 0 +++
+```
+
+Explication ligne par ligne :
+
+1. `execve(...) = 0` : le noyau charge le binaire statique `compte` avec les arguments `["./compte", "exemple.txt"]`.
+2. `open("exemple.txt", O_RDONLY) = 3` : `ouvrir_entree` ouvre `argv[1]` en lecture seule et reçoit le descripteur `3`.
+3. `read(3, "un deux trois\n", 4096) = 14` : premier bloc lu (14 octets).
+4. `read(3, "", 4096) = 0` : la lecture suivante retourne `0` (fin de fichier `EOF`).
+5. `write(1, "14 1 3\n", 7) = 7` : `ecrire_chaine` écrit les 7 octets du résultat formaté sur la sortie standard (`fd 1`).
+6. `close(3) = 0` : le descripteur `3` du fichier d'entrée est proprement fermé.
+7. `exit(0)` / `+++ exited with 0 +++` : le programme termine avec le code de sortie `0`.
+
+### 2. Fichier inexistant (`absent.txt`)
+
+```text
+execve("./compte", ["./compte", "absent.txt"], 0x7ffc7842a9e8 /* 8 vars */) = 0
+open("absent.txt", O_RDONLY)            = -1 ENOENT (No such file or directory)
+write(2, "compte : impossible d'ouvrir le "..., 40compte : impossible d'ouvrir le fichier
+) = 40
+exit(1)                                 = ?
++++ exited with 1 +++
+```
+
+Explication ligne par ligne :
+
+1. `execve(...) = 0` : lancement de `compte` avec l'argument `absent.txt`.
+2. `open("absent.txt", O_RDONLY) = -1 ENOENT` : `ouvrir_entree` échoue car le fichier n'existe pas (`sys_open` retourne `-2` dans `rax`).
+3. `write(2, "compte : impossible d'ouvrir le "..., 40) = 40` : le saut signé `jl` déclenche l'écriture du message d'erreur sur `stderr` (`fd 2`) sans rien écrire sur `stdout`.
+4. `exit(1)` / `+++ exited with 1 +++` : le filtre termine immédiatement avec le code d'erreur `1`.
 
 ## Débogage avec GDB
 

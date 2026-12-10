@@ -12,20 +12,22 @@ else
 	RUN := $(shell command -v qemu-x86_64-static 2>/dev/null || command -v qemu-x86_64 2>/dev/null)
 endif
 
-BINS := majuscules compte inverse
-OBJS := $(BINS:=.o)
+FILTERS := majuscules compte inverse
+BINS := $(FILTERS) test_lib
+OBJS := $(BINS:=.o) lib.o
 
 .PHONY: all test clean
 
 all: $(BINS)
 
-%: %.o
-	$(LD) -o $@ $<
+$(BINS): %: %.o lib.o
+	$(LD) -o $@ $< lib.o
 
 %.o: %.asm
 	$(NASM) $(NASMFLAGS) -o $@ $<
 
 test: all
+	$(RUN) ./test_lib
 	RUN="$(RUN)" bash ./tests.sh
 
 clean:
