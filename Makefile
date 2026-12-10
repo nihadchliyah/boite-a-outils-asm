@@ -22,7 +22,7 @@ endif
 
 FILTERS := majuscules compte inverse
 ASM_BINS := $(FILTERS) test_lib
-BINS := $(ASM_BINS) demo tests_c
+BINS := $(ASM_BINS) demo tests_c chrono-O0 chrono-O2
 OBJS := $(ASM_BINS:=.o) lib.o reference-O0.o reference-O2.o
 
 .PHONY: all test desassemblage clean
@@ -49,6 +49,12 @@ reference-O0.o: reference.c
 
 reference-O2.o: reference.c
 	$(CC) $(CFLAGS) -O2 -c $< -o $@
+
+chrono-O0: chrono.c reference-O0.o libtexte.a texte.h
+	$(CC) $(CFLAGS) -O2 chrono.c reference-O0.o -L. -ltexte -o $@
+
+chrono-O2: chrono.c reference-O2.o libtexte.a texte.h
+	$(CC) $(CFLAGS) -O2 chrono.c reference-O2.o -L. -ltexte -o $@
 
 desassemblage: lib.o reference-O0.o reference-O2.o
 	mkdir -p docs
