@@ -22,10 +22,10 @@ endif
 
 FILTERS := majuscules compte inverse
 ASM_BINS := $(FILTERS) test_lib
-BINS := $(ASM_BINS) demo tests_c chrono-O0 chrono-O2
+BINS := $(ASM_BINS) demo tests_c chrono-O0 chrono-O2 matrice
 OBJS := $(ASM_BINS:=.o) lib.o reference-O0.o reference-O2.o
 
-.PHONY: all test desassemblage clean
+.PHONY: all test desassemblage mesures clean
 
 all: $(FILTERS) test_lib libtexte.a demo tests_c
 
@@ -55,6 +55,14 @@ chrono-O0: chrono.c reference-O0.o libtexte.a texte.h
 
 chrono-O2: chrono.c reference-O2.o libtexte.a texte.h
 	$(CC) $(CFLAGS) -O2 chrono.c reference-O2.o -L. -ltexte -o $@
+
+matrice: matrice.c
+	$(CC_NATIF) $(CFLAGS) -O2 $< -o $@
+
+mesures: chrono-O0 chrono-O2 matrice
+	$(RUN) ./chrono-O0
+	$(RUN) ./chrono-O2
+	./matrice
 
 desassemblage: lib.o reference-O0.o reference-O2.o
 	mkdir -p docs
