@@ -23,9 +23,9 @@ endif
 FILTERS := majuscules compte inverse
 ASM_BINS := $(FILTERS) test_lib
 BINS := $(ASM_BINS) demo tests_c
-OBJS := $(ASM_BINS:=.o) lib.o
+OBJS := $(ASM_BINS:=.o) lib.o reference-O0.o reference-O2.o
 
-.PHONY: all test clean
+.PHONY: all test desassemblage clean
 
 all: $(FILTERS) test_lib libtexte.a demo tests_c
 
@@ -43,6 +43,18 @@ demo: main.c libtexte.a texte.h
 
 tests_c: tests_c.c libtexte.a texte.h
 	$(CC) $(CFLAGS) tests_c.c -L. -ltexte -o $@
+
+reference-O0.o: reference.c
+	$(CC) $(CFLAGS) -O0 -c $< -o $@
+
+reference-O2.o: reference.c
+	$(CC) $(CFLAGS) -O2 -c $< -o $@
+
+desassemblage: lib.o reference-O0.o reference-O2.o
+	mkdir -p docs
+	$(OBJDUMP) -d -M intel lib.o > docs/desassemblage-lib.txt
+	$(OBJDUMP) -d -M intel reference-O0.o > docs/desassemblage-O0.txt
+	$(OBJDUMP) -d -M intel reference-O2.o > docs/desassemblage-O2.txt
 
 test: all
 	$(RUN) ./test_lib
