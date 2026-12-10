@@ -54,18 +54,27 @@ _start:
     mov rsi, r12
     call en_majuscules
 
-    ; Appel systeme write(1, tampon, r12)
+    ; Ecriture complete du bloc (gestion des ecritures partielles)
+    xor r13, r13                ; r13 = nombre d'octets deja ecrits
+
+.boucle_ecriture:
+    cmp r13, r12
+    jge .boucle_lecture
+
     mov rax, 1                  ; Numero du syscall sys_write
     mov rdi, 1                  ; Descripteur 1 : stdout
-    mov rsi, tampon
+    lea rsi, [tampon + r13]     ; Suite des octets restants a ecrire
     mov rdx, r12
+    sub rdx, r13                ; Nombre d'octets restants
     syscall
 
     mov rbx, msg_err_write
     cmp rax, 0
     jl .erreur                  ; Erreur d'ecriture (ex : /dev/full)
+    je .erreur                  ; Ecriture nulle inattendue alors que rdx > 0
 
-    jmp .boucle_lecture
+    add r13, rax
+    jmp .boucle_ecriture
 
 .fin_lecture:
     xor r15, r15                ; Code de sortie 0
