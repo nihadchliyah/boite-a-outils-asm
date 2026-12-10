@@ -1,11 +1,21 @@
-# Fichiers objets
+# Fichiers objets et bibliotheques
 *.o
+*.a
 
 # Executables
 majuscules
 compte
 inverse
 test_lib
+demo
+tests_c
+chrono-O0
+chrono-O2
+matrice
+arm/test_arm
+
+# Sorties brutes de desassemblage generees par make desassemblage
+docs/desassemblage-*.txt
 
 # Fichiers temporaires et sauvegardes
 *.tmp

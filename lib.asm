@@ -2,6 +2,8 @@
 ; Exporte : longueur, ecrire_chaine, afficher_erreur, entier_vers_decimal,
 ;           en_majuscules, compter_lignes, ouvrir_entree.
 
+default rel
+
 section .rodata
     err_sep db " : ", 0
 
@@ -83,7 +85,7 @@ afficher_erreur:
     call ecrire_chaine
 
     mov edi, 2
-    mov rsi, err_sep
+    lea rsi, [err_sep]
     call ecrire_chaine
 
     mov edi, 2
@@ -216,3 +218,5 @@ ouvrir_entree:
 .stdin:
     xor rax, rax                ; Descripteur 0 (entree standard)
     ret
+
+section .note.GNU-stack noalloc noexec nowrite progbits

@@ -192,3 +192,5 @@ _start:
 .exit:
     mov rax, 60
     syscall
+
+section .note.GNU-stack noalloc noexec nowrite progbits
